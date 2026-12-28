@@ -5,6 +5,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const icon = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const PLUS = icon('M12 5V19M5 12H19'), CHECK = icon('M5 12.5L10 17.5L19 7'), PEN = icon('M5 19L6 15L16 5L19 8L9 18Z');
 const CAM = icon('M4 8H8L9.5 5.5H14.5L16 8H20V19H4ZM12 10A3.2 3.2 0 1 0 12 16.4A3.2 3.2 0 1 0 12 10');
+const RELEASE = 3; // same number as VERSION in sw.js
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const DAY = 864e5;
 
@@ -203,7 +204,7 @@ const empty = () => ready && !Object.keys(S.exercises).length && !Object.keys(S.
 // Everything lives on one phone, so the page says when it was last copied out.
 function vKeep() {
   const at = store.note('backup');
-  return `<section class="keep"><h2>גיבוי</h2><p class="dim">הנתונים נשמרים רק בטלפון הזה. ${at ? `הגיבוי האחרון נעשה ${agoText(at)}.` : 'עוד לא עשית גיבוי.'}</p><div class="two"><button class="btn fit" data-a="backup">שמירת גיבוי</button><button class="btn fit" data-a="restore">שחזור מגיבוי</button></div></section>`;
+  return `<section class="keep"><h2>גיבוי</h2><p class="dim">הנתונים נשמרים רק בטלפון הזה. ${at ? `הגיבוי האחרון נעשה ${agoText(at)}.` : 'עוד לא עשית גיבוי.'}</p><div class="two"><button class="btn fit" data-a="backup">שמירת גיבוי</button><button class="btn fit" data-a="restore">שחזור מגיבוי</button></div><p class="dim sm">גרסה ${RELEASE}</p></section>`;
 }
 function vHome() {
   return `<div class="home"><div><p class="date">${esc(fWeek(Date.now()))}, ${esc(fLong(Date.now()))}</p><b class="num clock" id="clock"></b></div>
@@ -449,13 +450,20 @@ function installNote() {
     ? `<span>לפני שמתחילים: לחץ על שיתוף ${icon('M12 15V3M8 7L12 3L16 7M7 11H5V21H19V11H17')} ואז ״הוספה למסך הבית״, ופתח משם. מה שנרשם כאן בדפדפן לא עובר לאפליקציה.</span>`
     : '<span>לפני שמתחילים: פתח את תפריט הדפדפן ובחר ״התקנת האפליקציה״ או ״הוספה למסך הבית״.</span>';
 }
+// The new version opens by itself, but never while something is being written, dragged, photographed or saved.
+let updated = false;
+function refresh() {
+  if (!updated || ui.sheet || ui.food || drag || $('pickfile') || document.querySelector('.fire') || Object.keys(pend).length) return;
+  updated = false; try { sessionStorage.setItem('gym:tab', ui.tab); } catch {}
+  location.reload();
+}
 function tick() {
   const w = active();
   if ($('clock')) $('clock').textContent = fTime(Date.now());
   if ($('timer') && w) $('timer').textContent = clockDur(Date.now() - w.start);
 }
 let shownDay = today();
-setInterval(() => { tick(); if (shownDay !== today()) { shownDay = today(); render(); } }, 1000);
+setInterval(() => { tick(); refresh(); if (shownDay !== today()) { shownDay = today(); render(); } }, 1000);
 let tt; const toast = s => { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 2600); };
 const open = (k, o = {}) => { ui.sheet = { k, ...o }; };
 const fail = m => { ui.sheet.err = m; ui.sheet.del = null; render(); };
@@ -582,7 +590,7 @@ const pickFile = (accept, then, camera) => {
   $('pickfile')?.remove();
   const f = document.createElement('input'); f.type = 'file'; f.accept = accept; f.id = 'pickfile'; f.hidden = true;
   if (camera) f.setAttribute('capture', 'environment');
-  f.onchange = () => f.files[0] && then(f.files[0]); document.body.append(f); f.click();
+  f.onchange = () => { f.remove(); if (f.files[0]) then(f.files[0]); }; f.oncancel = () => f.remove(); document.body.append(f); f.click();
 };
 /* ---------- backup ---------- */
 async function saveBackup() {
@@ -780,6 +788,13 @@ function boot() {
     S[kind] = next; got(kind);
   }));
 }
+try { const t = sessionStorage.getItem('gym:tab'); sessionStorage.removeItem('gym:tab'); if (TABS.some(x => x[0] === t)) ui.tab = t; } catch {}
 render(); boot(); initCompass();
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// A phone keeps an installed app open in the background for days, so a new version is looked for each time it comes back.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const sw = navigator.serviceWorker, look = () => sw.getRegistration().then(r => r?.update()).catch(() => {});
+  if (sw.controller) sw.addEventListener('controllerchange', () => { updated = true; refresh(); });
+  sw.register('sw.js').then(look).catch(() => {});
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') look(); });
+}
 }

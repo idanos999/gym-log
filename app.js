@@ -4,6 +4,7 @@ const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const PLUS = icon('M12 5V19M5 12H19'), CHECK = icon('M5 12.5L10 17.5L19 7'), PEN = icon('M5 19L6 15L16 5L19 8L9 18Z');
+const CAM = icon('M4 8H8L9.5 5.5H14.5L16 8H20V19H4ZM12 10A3.2 3.2 0 1 0 12 16.4A3.2 3.2 0 1 0 12 10');
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const DAY = 864e5;
 
@@ -24,7 +25,7 @@ const MODES = {
 };
 
 /* ---------- state ---------- */
-const S = { types: {}, exercises: {}, workouts: {}, meals: {}, settings: {} };
+const S = { types: {}, exercises: {}, workouts: {}, meals: {}, products: {}, settings: {} };
 let ui = { tab: 'train', sheet: null, food: '', day: null, stat: null, plan: null, month: null, sel: null };
 let ready = false, offline = false, foodErr = '', fresh = false, drag = null, held = 0;
 let db = null, base = '';
@@ -89,7 +90,7 @@ const curType = () => active()?.type || (ui.plan !== 'all' && ui.plan) || null;
 const typeName = id => types().find(t => t.id === id)?.name;
 // The person's own order once they have dragged something; a later exercise joins the end of its muscle group.
 // Before that: grouped by muscle, in the order each muscle was first added.
-const muscle = e => MUSCLE[e.fig] || 'other';
+const muscle = e => muscleOf(e.name, e.fig, e.m);
 function exsOf(type) {
   const list = rows('exercises').filter(e => e.types.includes(type)).sort((a, b) => a.at - b.at), order = [...new Set(list.map(muscle))];
   const mine = S.settings.order?.[type];
@@ -323,7 +324,7 @@ function vFood() {
   const words = `<div class="day"><button data-a="day" data-n="-1" aria-label="היום הקודם">${icon('M9 5L16 12L9 19')}</button><h2>${isToday ? 'היום' : k === shift(today(), -1) ? 'אתמול' : esc(fWeek(keyDate(k)) + ', ' + fShort(keyDate(k)))}</h2><button data-a="day" data-n="1" aria-label="היום הבא"${isToday ? ' disabled' : ''}>${icon('M15 5L8 12L15 19')}</button></div>
   <div class="of${String(g).length > 4 ? ' long' : ''}"><b class="num">${g}</b>${goal ? `<span class="num">/ ${goal}</span>` : ''}</div>${goal ? `<p>גרם חלבון</p><p class="${g >= goal ? 'up' : 'dim'}">${g >= goal ? 'הגעת ליעד' : `נשארו ${r1(goal - g)} גרם`}</p><button class="goal" data-a="sheet" data-k="goal">שינוי היעד</button>` : `<p>גרם חלבון</p><button class="btn fit" style="margin-top:14px" data-a="sheet" data-k="goal">קביעת יעד יומי</button>`}`;
   return `<header class="stage gauge"><div class="lay">${words}</div>${goal ? `<div class="lay fill" aria-hidden="true" inert style="--p:${p.toFixed(1)}">${words}</div><span role="meter" aria-label="חלבון" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${Math.min(g, goal)}"></span>` : ''}</header>
-  <form data-f="eat"><label for="food">מה אכלת?</label><div class="eat"><input id="food" autocomplete="off" maxlength="300" placeholder="פחית טונה ושתי ביצים" value="${esc(ui.food)}"><button class="btn go">הוספה</button></div>${foodErr ? `<p class="err" role="alert">${esc(foodErr)}</p>` : ''}</form>
+  <form data-f="eat"><label for="food">מה אכלת?</label><div class="eat"><span class="in"><input id="food" autocomplete="off" maxlength="300" placeholder="פחית טונה ושתי ביצים" value="${esc(ui.food)}"><button type="button" class="cam" data-a="scan" aria-label="צילום ברקוד של מוצר">${CAM}</button></span><button class="btn go">הוספה</button></div>${foodErr ? `<p class="err" role="alert">${esc(foodErr)}</p>` : ''}</form>
   ${recent.length ? `<div class="chips" aria-label="הוספה חוזרת">${recent.map(m => `<button data-a="again" data-n="${esc(m.n)}" data-q="${esc(m.q)}" data-g="${m.g}"><bdi>${esc(m.n)}</bdi><small>${m.q ? `<bdi>${esc(m.q)}</bdi>` : m.g + ' גרם חלבון'}</small></button>`).join('')}</div>` : ''}
   ${items.length ? `<ul class="rows" style="margin-top:14px">${items.map(food).map(m => `<li><div><b><bdi>${esc(m.n)}</bdi></b>${m.q ? `<small><bdi>${esc(m.q)}</bdi></small>` : ''}</div><button data-a="meal" data-id="${esc(m.id)}" aria-label="עריכת ${esc(m.n)}" style="min-height:44px"><b>${m.g} גרם</b><small>חלבון</small></button></li>`).join('')}</ul>` : `<p class="empty">כתוב מה אכלת וכמה, למשל 200 גרם חזה עוף, והחלבון יחושב מרשימת מאכלים מובנית. אפשר גם לכתוב רק מספר גרמים.</p>`}`;
 }
@@ -343,6 +344,7 @@ const SHEETS = {
     <div><label for="en">שם התרגיל</label><input id="en" data-s="name" maxlength="60" autocomplete="off" placeholder="Bench press" value="${esc(s.name)}"></div>
     <div class="who"><span id="figp">${drawFig(fig)}</span><button type="button" class="link" data-a="figs">${s.figs ? 'סגירת הציורים' : 'החלפת ציור'}</button></div>
     ${s.figs ? `<div class="pick">${Object.keys(FIGS).map(k => `<button type="button" data-a="fig" data-id="${k}" aria-pressed="${k === fig}" aria-label="${esc(FIGS[k].n)}">${drawFig(k)}</button>`).join('')}</div>` : ''}
+    ${s.id ? `<div><label for="em">קבוצת שריר</label><select id="em" data-s="m"><option value="">לפי שם התרגיל (${MUSCLES[muscleOf(s.name || '', fig)]})</option>${Object.entries(MUSCLES).map(([k, n]) => `<option value="${k}"${s.m === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     <fieldset><legend>איך נמדד המשקל</legend>${Object.entries(MODES).map(([k, m]) => `<label class="opt"><input type="radio" id="m-${k}" name="mode" data-s="mode" value="${k}"${s.mode === k ? ' checked' : ''}><span><b>${m.n}</b><span class="dim sm">${m.d}</span></span></label>`).join('')}</fieldset>
     ${s.id ? '' : `<div><label for="ew">משקל עבודה נוכחי, בק״ג (לא חובה)</label><input id="ew" data-s="w" inputmode="decimal" autocomplete="off" value="${esc(s.w)}"></div>`}
     ${err(s)}<button class="btn go">${s.id ? 'שמירה' : 'הוספת התרגיל'}</button>
@@ -365,6 +367,19 @@ const SHEETS = {
   },
   goal: s => `<form data-f="goal">${T('יעד חלבון יומי')}<div><label for="gg">גרם ליום</label><input id="gg" data-s="g" inputmode="numeric" autocomplete="off" placeholder="140" value="${esc(s.g)}"></div>${err(s)}<button class="btn go">שמירת היעד</button>${close()}</form>`,
   meal: s => `<form data-f="meal">${T(s.id ? 'עריכה' : 'הוספה ידנית')}${s.ask ? '<p class="dim">המאכל הזה לא ברשימה. כתוב כמה חלבון היה בו לפי האריזה, ובפעם הבאה הוא יחושב לבד.</p>' : ''}<div><label for="mn">מה אכלת</label><input id="mn" data-s="n" maxlength="80" autocomplete="off" value="${esc(s.n)}"></div><div><label for="mq">משקל או כמות (לא חובה)</label><input id="mq" data-s="q" maxlength="40" autocomplete="off" placeholder="200 גרם" value="${esc(s.q)}"></div><div><label for="mg">חלבון, בגרמים</label><input id="mg" data-s="g" inputmode="decimal" autocomplete="off" value="${esc(s.g)}">${s.low || s.src ? `<p class="dim sm" style="margin-top:8px">${s.low ? 'הכמות או המתכון לא ודאיים, לכן נרשם הצד הנמוך. ' : ''}${s.src ? `<a href="${esc(s.src)}" target="_blank" rel="noopener noreferrer">מקור הערך</a>` : ''}</p>` : ''}</div>${err(s)}<button class="btn go">שמירה</button>${s.id ? '<button type="button" class="btn red" data-a="delMeal">מחיקה</button>' : ''}${close()}</form>`,
+  scan: s => s.busy ? `<div>${T(s.busy)}<p class="dim" role="status">זה לוקח כמה שניות.</p></div>${close('ביטול')}` : `<form data-f="code">${T(s.miss ? 'לא מצאתי ברקוד בתמונה' : 'צילום מוצר')}<p>${s.miss ? 'צלם שוב רק את הברקוד, מקרוב, ישר ובאור טוב.' : 'צלם את <b>הברקוד</b> שעל האריזה. לפי המספר שלו אמצא את המוצר המדויק ואת הערכים התזונתיים של המותג.'}</p>
+    <button type="button" class="btn go" data-a="shoot">${s.miss ? 'צילום נוסף' : 'פתיחת המצלמה'}</button>${s.miss ? `<div><label for="bc">או הקלד את הספרות שמתחת לברקוד</label><input id="bc" data-s="code" inputmode="numeric" autocomplete="off" maxlength="16" value="${esc(s.code)}"></div>${err(s)}<button class="btn">חיפוש המוצר</button>` : ''}${close()}</form>`,
+  product: s => {
+    const u = s.liquid ? 'מ״ל' : 'גרם', known = !s.fix;
+    return `<form data-f="product"><div><h2 id="dt" tabindex="-1" style="margin:0"><bdi>${esc(s.known ? s.name : s.name || 'מוצר חדש')}</bdi></h2>${s.brand || s.size ? `<p class="dim">${[s.brand, s.size].filter(Boolean).map(x => `<bdi>${esc(x)}</bdi>`).join(', ')}</p>` : ''}</div>
+    ${s.why ? `<p class="${s.warn ? 'err' : 'dim'}" style="margin:0">${s.why}</p>` : ''}
+    ${known ? `<p>${s.p} גרם חלבון ב־100 ${u}. <button type="button" class="link" data-a="fixP">תיקון לפי האריזה</button></p>`
+      : `${s.known ? '' : `<div><label for="pn">שם המוצר</label><input id="pn" data-s="name" maxlength="60" autocomplete="off" value="${esc(s.name)}"></div>`}<div><label for="pp">חלבון ב־100 ${u}, לפי האריזה</label><input id="pp" data-s="p" inputmode="decimal" autocomplete="off" value="${esc(s.p)}"></div>`}
+    <div><label for="pa">כמה אכלת?</label><div class="amt"><input id="pa" data-s="amt" inputmode="decimal" autocomplete="off" value="${esc(s.amt)}"><div class="seg" role="group" aria-label="יחידת מידה"><button type="button" data-a="unit" data-id="g" aria-pressed="${s.by === 'g'}">${u}</button><button type="button" data-a="unit" data-id="u" aria-pressed="${s.by === 'u'}">יחידות</button></div></div></div>
+    ${s.by === 'u' ? `<div><label for="pu">כמה ${u} ביחידה אחת?</label><input id="pu" data-s="one" inputmode="decimal" autocomplete="off" value="${esc(s.one)}">${s.oneFrom ? `<p class="dim sm" style="margin-top:8px">${s.oneFrom}</p>` : ''}</div>` : ''}
+    <p class="sum" id="psum" aria-live="polite">${sumOf(s)}</p>${err(s)}<button class="btn go">הוספה</button>${close()}
+    ${s.src ? `<p class="dim sm"><a href="${esc(s.src)}" target="_blank" rel="noopener noreferrer">מקור הערכים: Open Food Facts</a></p>` : ''}</form>`;
+  },
   restore: s => `<form data-f="restore">${T('לשחזר מהגיבוי?')}<p>בגיבוי יש ${s.ex === 1 ? 'תרגיל אחד' : s.ex + ' תרגילים'} ו${s.wo === 1 ? 'אימון אחד' : '־' + s.wo + ' אימונים'}. הוא יחליף את כל מה שרשום עכשיו בטלפון.</p>${err(s)}<button class="btn go">שחזור</button>${close()}</form>`
 };
 const err = s => s.err ? `<p class="err" role="alert">${esc(s.err)}</p>` : '';
@@ -457,12 +472,17 @@ const A = {
   retry,
   install: () => { installer?.prompt(); },
   backup: () => { saveBackup(); },
-  restore: () => { const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json'; f.onchange = () => f.files[0] && readBackup(f.files[0]); f.id = 'pickfile'; f.hidden = true; $('pickfile')?.remove(); document.body.append(f); f.click(); },
+  restore: () => { pickFile('.json,application/json', readBackup); },
+  // The first time it says what to photograph; once a barcode was read, the icon opens the camera at once.
+  scan: () => { if (store.note('scan')) A.shoot(); else open('scan'); },
+  shoot: () => { pickFile('image/*', readPhoto, true); },
+  unit: d => { ui.sheet.by = d.id; ui.sheet.err = ''; },
+  fixP: () => { Object.assign(ui.sheet, { fix: true, why: '', warn: false }); },
   start: d => { ui.plan = null; fresh = true; if (!active()) save('workouts', newId(), { start: d.at, end: null, type: null, name: '', items: {} }); },
   pick: d => { const w = active(); put('workouts', { ...w, type: d.id, name: typeName(d.id), color: types().find(t => t.id === d.id).color || 'gray' }); },
   unpick: () => put('workouts', { ...active(), type: null, name: '' }),
   sheet: d => open(d.k, d.k === 'type' ? { name: '', color: freeColor() } : d.k === 'ex' ? { name: '', mode: 'side', w: '' } : d.k === 'goal' ? { g: S.settings.goal || '' } : {}),
-  editEx: d => { const e = S.exercises[d.id]; open('ex', { id: d.id, name: e.name, mode: e.mode, fig: e.fig }); },
+  editEx: d => { const e = S.exercises[d.id]; open('ex', { id: d.id, name: e.name, mode: e.mode, fig: e.fig, m: e.m || '' }); },
   weight: d => open('weight', { id: d.id, w: S.exercises[d.id].w ?? '' }),
   tick: d => { const w = active(), e = S.exercises[d.id], items = { ...w.items }; if (items[d.id]) delete items[d.id]; else items[d.id] = { name: e.name, mode: e.mode, w: e.w ?? null }; put('workouts', { ...w, items }); },
   step: d => { const s = ui.sheet, v = num(s.w); s.w = Math.max(0, r2((isNaN(v) ? 0 : v) + +d.n)); s.err = ''; },
@@ -500,6 +520,70 @@ const known = name => {
   for (const d of Object.keys(S.meals).sort().reverse()) for (const m of mealsOf(d).map(food).reverse()) if (foodParser.norm(m.n) === name) { if (m.own) return m; hit ||= m; }
   return hit;
 };
+/* ---------- a photographed product: its barcode, then the maker's own values ---------- */
+const eaten = s => { const a = num(s.amt), one = s.by === 'u' ? num(s.one) : 1; return a > 0 && one > 0 ? a * one : NaN; };
+const proteinOf = s => { const p = num(s.p), w = eaten(s); return p >= 0 && p <= 100 && w > 0 ? Math.floor(w * p / 10 + 1e-6) / 10 : NaN; };
+const sumOf = s => { const g = proteinOf(s); return isNaN(g) ? '' : `<b class="num">${g}</b> גרם חלבון`; };
+let reader = null;
+const loadReader = () => reader ||= new Promise((ok, no) => {
+  const s = document.createElement('script'); s.src = 'vendor/zxing.js'; s.onerror = no;
+  s.onload = () => { ZXingWASM.prepareZXingModule({ overrides: { locateFile: f => new URL('vendor/' + f, document.baseURI).href } }); ok(ZXingWASM); };
+  document.head.append(s);
+}).catch(e => { reader = null; throw e; });
+// The photo is read on the phone and never leaves it. Smaller copies are tried too: they are often easier to read.
+async function readCode(file) {
+  const [z, img] = await Promise.all([loadReader(), createImageBitmap(file)]), big = Math.max(img.width, img.height);
+  try {
+    for (const [size, crop] of [[1600, 1], [2600, .6], [900, 1], [2600, 1]]) {
+      const w = img.width * crop, h = img.height * crop, k = Math.min(1, size / (big * crop)), c = document.createElement('canvas');
+      c.width = Math.round(w * k); c.height = Math.round(h * k);
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, (img.width - w) / 2, (img.height - h) / 2, w, h, 0, 0, c.width, c.height);
+      const hit = (await z.readBarcodes(x.getImageData(0, 0, c.width, c.height), { formats: ['EAN13', 'EAN8', 'UPCA', 'UPCE'], tryHarder: true, maxNumberOfSymbols: 1 })).find(r => r.isValid && goodCode(r.text));
+      if (hit) return hit.text;
+    }
+  } finally { img.close(); }
+  return null;
+}
+// The last digit of a barcode checks the others.
+const goodCode = c => /^(\d{8}|\d{12,14})$/.test(c) && [...c].reverse().reduce((a, d, i) => a + d * (i % 2 ? 3 : 1), 0) % 10 === 0;
+const val = v => v == null || v === '' ? NaN : Number(v);
+async function lookUp(code) {
+  const mine = S.products[code];
+  if (mine) return { ...mine, known: true, why: mine.own ? 'הערך שהזנת לפי האריזה.' : '' };
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 15000);
+  try {
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_he,brands,quantity,product_quantity,product_quantity_unit,serving_quantity,nutriments`, { signal: ac.signal, credentials: 'omit' });
+    if (r.status === 404) return { fix: true, why: 'המוצר הזה עוד לא במאגר. כתוב את הערך מהאריזה פעם אחת, ובצילום הבא הוא יופיע לבד.' };
+    if (!r.ok) throw new Error(r.status);
+    const x = (await r.json()).product || {}, n = x.nutriments || {}, p = val(n.proteins_100g), kcal = val(n['energy-kcal_100g']), rest = (val(n.carbohydrates_100g) || 0) + (val(n.fat_100g) || 0);
+    const str = (v, m) => String(v ?? '').trim().slice(0, m), brand = str(x.brands, 200).split(',')[0].trim().slice(0, 40), size = str(x.quantity, 30), liquid = /^(ml|l|cl)$/i.test(x.product_quantity_unit || '') || /\d\s*(ml|cl|l|מ״?ל|ליטר)(?![a-z])/i.test(size);
+    const serve = val(x.serving_quantity), pack = val(x.product_quantity), out = { name: str(x.product_name_he || x.product_name, 60) || brand, brand, size, liquid, src: `https://world.openfoodfacts.org/product/${code}` };
+    if (serve > 0 && serve <= 1000) Object.assign(out, { one: r1(serve), oneFrom: 'זה גודל המנה שרשום במאגר. אם היחידה שלך שונה, תקן לפי האריזה.' });
+    else if (pack > 0 && pack <= 1000) Object.assign(out, { one: r1(pack), oneFrom: 'זה המשקל של האריזה כולה. אם אכלת יחידה אחת מתוכה, כתוב את משקל היחידה.' });
+    if (!(p >= 0 && p <= 100)) return { ...out, fix: true, known: !!out.name, why: 'המוצר נמצא, אבל בלי נתוני חלבון. כתוב את הערך מהאריזה, ובצילום הבא הוא יופיע לבד.' };
+    // Anyone can write in that database, so numbers that cannot be true together are pointed out.
+    const odd = p + rest > 105 || kcal > 0 && p * 4 > kcal * 1.15 + 10;
+    return { ...out, p: r2(p), known: !!out.name, fix: !out.name, warn: odd, why: odd ? 'הערכים במאגר לא מסתדרים זה עם זה. בדוק את החלבון על האריזה לפני שמוסיפים.' : '' };
+  } catch { return { fix: true, why: navigator.onLine === false ? 'אין חיבור לאינטרנט, אז אי אפשר לחפש את המוצר. אפשר לכתוב את הערך מהאריזה.' : 'המאגר לא עונה כרגע. נסה שוב, או כתוב את הערך מהאריזה.' }; }
+  finally { clearTimeout(timer); }
+}
+async function findProduct(code) {
+  open('scan', { busy: 'מחפש את המוצר…' }); const s = ui.sheet; render();
+  const x = await lookUp(code); if (ui.sheet !== s) return; // closed meanwhile
+  open('product', { name: '', brand: '', size: '', p: '', one: '', amt: '', by: 'g', ...x, code }); render(); $(x.fix ? x.known ? 'pp' : 'pn' : 'pa')?.focus();
+}
+async function readPhoto(file) {
+  open('scan', { busy: 'קורא את הברקוד…' }); const s = ui.sheet; render();
+  const code = await readCode(file).catch(() => null); if (ui.sheet !== s) return;
+  if (!code) { open('scan', { miss: true, code: '' }); return render(); }
+  store.note('scan', true); return findProduct(code);
+}
+const pickFile = (accept, then, camera) => {
+  $('pickfile')?.remove();
+  const f = document.createElement('input'); f.type = 'file'; f.accept = accept; f.id = 'pickfile'; f.hidden = true;
+  if (camera) f.setAttribute('capture', 'environment');
+  f.onchange = () => f.files[0] && then(f.files[0]); document.body.append(f); f.click();
+};
 /* ---------- backup ---------- */
 async function saveBackup() {
   const name = `gym-backup-${today()}.json`, file = new File([JSON.stringify(store.dump(), null, 1)], name, { type: 'application/json' });
@@ -528,7 +612,7 @@ const F = {
     const n = (s.name || '').trim(), ty = curType(); if (!ty) { ui.sheet = null; return render(); } if (!n) return fail('כתוב את שם התרגיל.');
     if (Object.entries(S.exercises).some(([id, e]) => id !== s.id && e.types.includes(ty) && e.name.toLowerCase() === n.toLowerCase())) return fail('התרגיל הזה כבר נמצא באימון.');
     const fig = s.fig || guessFig(n);
-    if (s.id) save('exercises', s.id, { ...S.exercises[s.id], name: n, mode: s.mode, fig });
+    if (s.id) save('exercises', s.id, { ...S.exercises[s.id], name: n, mode: s.mode, fig, m: s.m || null });
     else {
       const has = String(s.w ?? '').trim() !== '', w = has ? num(s.w) : s.mode === 'body' ? 0 : null;
       if (has && !(w >= 0 && w <= 1000)) return fail('המשקל צריך להיות מספר, למשל 42.5.');
@@ -551,6 +635,19 @@ const F = {
     let end = Date.now();
     if (end - w.start > 4 * 36e5) { const m = num(s.mins); if (!(m >= 1 && m <= 1440)) return fail('כתוב כמה דקות התאמנת, למשל 70.'); end = Math.min(end, w.start + m * 6e4); }
     put('workouts', { ...w, end }); ui.sheet = null; ui.tab = 'log'; toast('האימון נשמר'); render();
+  },
+  code: s => { const c = String(s.code || '').replace(/\D/g, ''); if (!goodCode(c)) return fail('המספר לא נראה נכון. בדוק את כל הספרות שמתחת לברקוד.'); findProduct(c); },
+  product: s => {
+    const name = (s.name || '').trim(), p = num(s.p), g = proteinOf(s), u = s.liquid ? 'מ״ל' : 'גרם';
+    if (!name) return fail('כתוב את שם המוצר.');
+    if (!(p >= 0 && p <= 100)) return fail('חלבון ב־100 ' + u + ' צריך להיות מספר בין 0 ל־100.');
+    if (!(num(s.amt) > 0)) return fail('כתוב כמה אכלת.');
+    if (s.by === 'u' && !(num(s.one) > 0)) return fail(`כתוב כמה ${u} יש ביחידה אחת.`);
+    if (!(g <= 500)) return fail('הכמות נראית גבוהה מדי. בדוק את המספר.');
+    const full = (s.brand && !name.includes(s.brand) ? `${name} ${s.brand}` : name).slice(0, 80), n = num(s.amt), w = r1(eaten(s)), own = !!(s.own || s.fix);
+    save('products', s.code, { name, brand: s.brand || '', size: s.size || '', liquid: !!s.liquid, p, ...(num(s.one) > 0 ? { one: num(s.one) } : {}), by: s.by, ...(own ? { own: true } : {}), ...(s.src ? { src: s.src } : {}) });
+    addMeals(s.day || curDay(), [{ n: full, q: s.by === 'u' ? `${n === 1 ? 'יחידה אחת' : n + ' יחידות'}, ${w} ${u}` : `${w} ${u}`, g, own: true, ...(s.src && !own ? { src: s.src } : {}) }]);
+    ui.sheet = null; render();
   },
   restore: s => {
     try { store.replace(s.data); } catch { return fail('השחזור לא הצליח, והנתונים הקודמים נשארו. נסה שוב.'); }
@@ -659,7 +756,7 @@ document.addEventListener('submit', e => { e.preventDefault(); const f = e.targe
 document.addEventListener('input', e => {
   const t = e.target, s = ui.sheet;
   if (t.id === 'food') ui.food = t.value;
-  if (t.dataset.s && s) { s[t.dataset.s] = t.value; if (t.id === 'en' && !s.fig) $('figp').innerHTML = drawFig(guessFig(t.value)); }
+  if (t.dataset.s && s) { s[t.dataset.s] = t.value; if (t.id === 'en' && !s.fig) $('figp').innerHTML = drawFig(guessFig(t.value)); if (s.k === 'product') $('psum').innerHTML = sumOf(s); }
 });
 document.addEventListener('change', e => { if (e.target.id === 'stat') { ui.stat = e.target.value; render(); } });
 $('dlg').addEventListener('cancel', e => { e.preventDefault(); ui.sheet = null; render(); });
@@ -672,10 +769,10 @@ function boot() {
   stops.forEach(f => f()); stops = [];
   try { localStorage.setItem('gym:probe', '1'); localStorage.removeItem('gym:probe'); } catch { offline = true; return render(); }
   db = store.db; base = 'data/users/me';
-  const wait = new Set(['settings', 'types', 'exercises', 'workouts', 'meals']);
+  const wait = new Set(['settings', 'types', 'exercises', 'workouts', 'meals', 'products']);
   const got = kind => { if (wait.delete(kind) && !wait.size) ready = true; render(); };
   stops.push(db.doc(`${base}/settings`).onSnapshot(s => { if (!pend[pathOf('settings')]) S.settings = s.data() || {}; got('settings'); }));
-  const q = { types: c => c, exercises: c => c, workouts: c => c.orderBy('start', 'desc').limit(5000), meals: c => c.orderBy('day', 'desc').limit(5000) };
+  const q = { types: c => c, exercises: c => c, products: c => c, workouts: c => c.orderBy('start', 'desc').limit(5000), meals: c => c.orderBy('day', 'desc').limit(5000) };
   for (const kind in q) stops.push(q[kind](db.collection(`${base}/lists/${kind}`)).onSnapshot(s => {
     const next = Object.fromEntries(s.docs.map(x => [x.id, x.data()]));
     // A change still being saved wins over what the server last sent.

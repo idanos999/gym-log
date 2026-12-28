@@ -1,7 +1,7 @@
 'use strict';
-// Everything is kept on this phone, in localStorage: one entry per document. Nothing is ever sent anywhere.
+// Everything is kept on this phone, in localStorage: one entry per document. Nothing here is ever sent anywhere.
 const store = (() => {
-  const PRE = 'gym:', KINDS = ['types', 'exercises', 'workouts', 'meals'], subs = new Set();
+  const PRE = 'gym:', KINDS = ['types', 'exercises', 'workouts', 'meals', 'products'], subs = new Set();
   const read = k => { try { return JSON.parse(localStorage.getItem(PRE + k)); } catch { return null; } };
   const keyOf = path => path.split('/').slice(3).join('/'); // data/users/me/lists/meals/x -> lists/meals/x
   const list = kind => {
@@ -36,7 +36,8 @@ const store = (() => {
     types: v => text(v.name) && text(v.color),
     exercises: v => text(v.name) && time(v.at) && ['side', 'stack', 'body'].includes(v.mode) && Array.isArray(v.types) && v.types.every(text) && Array.isArray(v.log) && v.log.every(l => plain(l) && time(l.at) && time(l.w)) && (v.w == null || time(v.w)),
     workouts: v => time(v.start) && (v.end == null || time(v.end)) && (v.items == null || plain(v.items) && Object.values(v.items).every(plain)),
-    meals: v => text(v.day) && Array.isArray(v.items) && v.items.every(m => plain(m) && text(m.id) && text(m.n) && time(m.g))
+    meals: v => text(v.day) && Array.isArray(v.items) && v.items.every(m => plain(m) && text(m.id) && text(m.n) && time(m.g)),
+    products: v => text(v.name) && time(v.p)
   };
   return {
     db: { doc, collection },
@@ -46,6 +47,7 @@ const store = (() => {
       let b; try { b = JSON.parse(raw); } catch { return null; }
       if (!plain(b) || b.app !== 'gym-log' || !plain(b.settings)) return null;
       const out = { settings: b.settings }; let n = 0;
+      b.products ??= {}; // older backups have none
       for (const k of KINDS) { if (!plain(b[k])) return null; for (const [id, v] of Object.entries(b[k])) { if (!/^[\w-]{1,64}$/.test(id) || !plain(v) || !fits[k](v)) return null; n++; } out[k] = b[k]; }
       return { n, workouts: Object.keys(out.workouts).length, exercises: Object.keys(out.exercises).length, data: out };
     },

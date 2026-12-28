@@ -37,6 +37,11 @@ const MUSCLE = Object.fromEntries(Object.entries({
   chest: 'incline bench fly pushup dip', shoulders: 'shpress latraise facepull shrug', triceps: 'ohtri pushdown', biceps: 'curl',
   back: 'pulldown pullup bentrow row deadlift', quads: 'squat legpress legext lunge', hams: 'rdl legcurl hip', calves: 'calf', core: 'abs'
 }).flatMap(([m, ids]) => ids.split(' ').map(id => [id, m])));
+// Names that mean forearms, whatever drawing was picked: a wrist curl is not a biceps exercise.
+const FOREARM = /(^|\s)[הל]?אמ(ה|ות)(?=\s|$)|שורש(י)? (כף|היד|יד|כפ)|שורשי? כפות|פרק(י)? (כף )?ה?יד|זרוע תחתונה|forearm|wrist|reverse curl|gripper|finger curl/i;
+// An exercise belongs to the group chosen by hand, else to what its name says, else to what its drawing works.
+const MUSCLES = { chest: 'חזה', back: 'גב', shoulders: 'כתפיים', biceps: 'יד קדמית', triceps: 'יד אחורית', forearms: 'אמות', quads: 'ירך קדמית', hams: 'ירך אחורית וישבן', calves: 'תאומים', core: 'בטן', other: 'אחר' };
+const muscleOf = (name, fig, chosen) => MUSCLES[chosen] ? chosen : FOREARM.test(name) ? 'forearms' : MUSCLE[fig] || 'other';
 const drawFig = id => {
   const f = FIGS[id] || FIGS.other;
   return `<svg class="fig" viewBox="0 0 64 64" aria-hidden="true"><path class="eq" d="${f.e || 'M0 0'}"/><path class="man" d="${f.b}"/><circle class="head" cx="${f.h[0]}" cy="${f.h[1]}" r="5.5"/>${(f.p || []).map(([x, y, r]) => `<circle class="plate" cx="${x}" cy="${y}" r="${r}"/>`).join('')}</svg>`;

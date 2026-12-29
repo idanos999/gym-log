@@ -5,7 +5,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const icon = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const PLUS = icon('M12 5V19M5 12H19'), CHECK = icon('M5 12.5L10 17.5L19 7'), PEN = icon('M5 19L6 15L16 5L19 8L9 18Z');
 const CAM = icon('M4 8H8L9.5 5.5H14.5L16 8H20V19H4ZM12 10A3.2 3.2 0 1 0 12 16.4A3.2 3.2 0 1 0 12 10');
-const RELEASE = 3; // same number as VERSION in sw.js
+const RELEASE = 4; // same number as VERSION in sw.js
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const DAY = 864e5;
 
@@ -91,17 +91,25 @@ const curType = () => active()?.type || (ui.plan !== 'all' && ui.plan) || null;
 const typeName = id => types().find(t => t.id === id)?.name;
 // The person's own order once they have dragged something; a later exercise joins the end of its muscle group.
 // Before that: grouped by muscle, in the order each muscle was first added.
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const muscle = e => muscleOf(e.name, e.fig, e.m);
+// Exercises that stand in for one another share a slot, the id of the first of them. A workout shows one per slot: the last one chosen there.
+const slotOf = e => e.g || e.id;
 function exsOf(type) {
-  const list = rows('exercises').filter(e => e.types.includes(type)).sort((a, b) => a.at - b.at), order = [...new Set(list.map(muscle))];
-  const mine = S.settings.order?.[type];
+  const slots = new Map();
+  for (const e of rows('exercises').filter(e => e.types.includes(type)).sort((a, b) => a.at - b.at)) slots.has(slotOf(e)) ? slots.get(slotOf(e)).push(e) : slots.set(slotOf(e), [e]);
+  const list = [...slots].map(([slot, kin]) => {
+    const head = kin.find(e => e.id === slot) || kin[0];
+    return { ...(kin.find(e => e.id === S.settings.pick?.[type]?.[slot]) || head), slot, kin, mus: muscle(head), first: head.at };
+  }).sort((a, b) => a.first - b.first), order = [...new Set(list.map(e => e.mus))], mine = S.settings.order?.[type];
   if (Array.isArray(mine)) {
-    const out = mine.map(id => list.find(e => e.id === id)).filter(Boolean);
-    for (const e of list) if (!out.includes(e)) { const at = out.findLastIndex(x => muscle(x) === muscle(e)); out.splice(at < 0 ? out.length : at + 1, 0, e); }
+    const out = mine.map(id => list.find(e => e.slot === id)).filter(Boolean);
+    for (const e of list) if (!out.includes(e)) { const at = out.findLastIndex(x => x.mus === e.mus); out.splice(at < 0 ? out.length : at + 1, 0, e); }
     return out;
   }
-  return list.sort((a, b) => order.indexOf(muscle(a)) - order.indexOf(muscle(b)) || a.at - b.at);
+  return list.sort((a, b) => order.indexOf(a.mus) - order.indexOf(b.mus) || a.first - b.first);
 }
+const setPick = (type, slot, id) => save('settings', null, { ...S.settings, pick: { ...S.settings.pick, [type]: { ...S.settings.pick?.[type], [slot]: id } } });
 const workouts = () => rows('workouts').sort((a, b) => b.start - a.start);
 const active = () => workouts().find(w => !w.end);
 // A deleted type keeps the colour its workouts were saved with.
@@ -216,10 +224,13 @@ function vPick(w) {
   return `${stage(`<div class="head"><div><h1>מה מתאמנים היום?</h1><p class="dim">התחלת ב־${fTime(w.start)}</p></div><button class="plus" data-a="sheet" data-k="type" aria-label="הוספת סוג אימון">${PLUS}</button></div>`)}
   ${orbs('pick', t => last[t.id] ? agoText(last[t.id]) : '')}`;
 }
+const DOWN = 'M6 9L12 15L18 9', UP = 'M6 15L12 9L18 15';
+// The exercises that can take this one's place, and a plus that adds to them.
+const vKin = e => `<div class="kin" role="group" aria-label="תרגילים במקום ${esc(e.name)}">${e.kin.map(k => `<button data-a="choose" data-id="${esc(k.id)}" data-slot="${esc(e.slot)}" aria-pressed="${k.id === e.id}"><span class="dot2">${CHECK}</span><bdi>${esc(k.name)}</bdi><small>${k.w == null ? '' : kg(k.w, k.mode)}</small></button>`).join('')}<button class="more" data-a="addKin" data-slot="${esc(e.slot)}"><span class="dot2">${PLUS}</span><span>הוספת תרגיל לרשימה</span></button></div>`;
 function exList(type, items) {
   const list = exsOf(type);
   if (!list.length) return `<div class="empty">${drawFig('other')}<p>עוד אין תרגילים באימון הזה. הוסף את הראשון, והוא יחכה לך כאן בכל פעם.</p></div>`;
-  return `<ul class="exs${items ? '' : ' plain'}${list.length > 1 ? ' sorts' : ''}" data-type="${esc(type)}">${list.map((e, i) => `<li class="${[i && muscle(e) !== muscle(list[i - 1]) ? 'cut' : '', items?.[e.id] ? 'done' : ''].join(' ').trim()}" data-ex="${esc(e.id)}">${list.length > 1 ? `<button class="grip" data-a="grip" data-id="${esc(e.id)}" aria-label="שינוי המיקום של ${esc(e.name)}. במקלדת: חץ למעלה או למטה">${icon('M5 8H19M5 12H19M5 16H19')}</button>` : ''}<button data-a="editEx" data-id="${esc(e.id)}" aria-label="עריכת ${esc(e.name)}">${drawFig(e.fig)}</button><div><button class="name" data-a="editEx" data-id="${esc(e.id)}"><bdi>${esc(e.name)}</bdi></button><button class="wt" data-a="weight" data-id="${esc(e.id)}"><b>${kg(e.w, e.mode)}</b>${e.w != null ? `<span>מ־${fDate(since(e))}</span>` : ''}</button></div>${items ? `<button class="tick" data-a="tick" data-id="${esc(e.id)}" aria-pressed="${!!items[e.id]}" aria-label="ביצעתי: ${esc(e.name)}">${CHECK}</button>` : `<button class="pen" data-a="editEx" data-id="${esc(e.id)}" aria-label="עריכת ${esc(e.name)}">${PEN}</button>`}</li>`).join('')}</ul>`;
+  return `<ul class="exs${items ? '' : ' plain'}${list.length > 1 ? ' sorts' : ''}" data-type="${esc(type)}">${list.map((e, i) => { const open = ui.slot === e.slot; return `<li class="${[i && e.mus !== list[i - 1].mus ? 'cut' : '', items?.[e.id] ? 'done' : ''].join(' ').trim()}" data-ex="${esc(e.id)}">${list.length > 1 ? `<button class="grip" data-a="grip" data-id="${esc(e.id)}" aria-label="שינוי המיקום של ${esc(e.name)}. במקלדת: חץ למעלה או למטה">${icon('M5 8H19M5 12H19M5 16H19')}</button>` : ''}<button data-a="editEx" data-id="${esc(e.id)}" aria-label="עריכת ${esc(e.name)}">${drawFig(e.fig)}</button><div><div class="nm"><button class="name" data-a="editEx" data-id="${esc(e.id)}"><bdi>${esc(e.name)}</bdi></button><button class="swap" id="sw-${esc(e.slot)}" data-a="slot" data-id="${esc(e.slot)}" aria-expanded="${open}" aria-label="החלפת ${esc(e.name)} בתרגיל אחר">${icon(open ? UP : DOWN)}</button></div><button class="wt" data-a="weight" data-id="${esc(e.id)}"><b>${kg(e.w, e.mode)}</b>${e.w != null ? `<span>מ־${fDate(since(e))}</span>` : ''}</button></div>${items ? `<button class="tick" data-a="tick" data-id="${esc(e.id)}" aria-pressed="${!!items[e.id]}" aria-label="ביצעתי: ${esc(e.name)}">${CHECK}</button>` : `<button class="pen" data-a="editEx" data-id="${esc(e.id)}" aria-label="עריכת ${esc(e.name)}">${PEN}</button>`}${open ? vKin(e) : ''}</li>`; }).join('')}</ul>`;
 }
 const backBtn = (id, label) => `<button class="back" data-a="plan" data-id="${id}">${icon('M9 5L16 12L9 19')}${label}</button>`;
 function vPlan() {
@@ -274,7 +285,9 @@ function vStats() {
   const anyFood = Object.keys(S.meals).some(k => mealsOf(k).length);
   if (!ws.length && !exs.length && !anyFood) return `${stage('<h1>התקדמות</h1>')}<div class="empty">${drawFig('squat')}<p>אחרי האימון הראשון תראה כאן כמה עלית בכל תרגיל, איפה אתה תקוע וכמה אתה מתאמן בשבוע.</p></div>`;
   const now = Date.now(), cut = now - 30 * DAY;
-  const stuck = exs.map(e => ({ e, d: daysAgo(lastRise(e)) })).filter(x => x.d >= STUCK_DAYS).sort((a, b) => b.d - a.d);
+  // An exercise that waits in a list while another is done in its place is not stuck.
+  const shown = new Set(types().flatMap(t => exsOf(t.id).map(e => e.id))), idle = e => !shown.has(e.id) && rows('exercises').some(x => x.id !== e.id && slotOf(x) === slotOf(e));
+  const stuck = exs.filter(e => !idle(e)).map(e => ({ e, d: daysAgo(lastRise(e)) })).filter(x => x.d >= STUCK_DAYS).sort((a, b) => b.d - a.d);
   // Weight at a moment: the last update before it, or the first one if the exercise is newer.
   const rose = exs.filter(e => { const l = logOf(e); const b = l.filter(x => x.at <= cut).at(-1) || l[0]; return e.w > b.w; }).length;
   const month = ws.filter(w => w.start >= cut), avg = month.length ? month.reduce((a, w) => a + w.end - w.start, 0) / month.length : 0;
@@ -330,6 +343,16 @@ function vFood() {
   ${items.length ? `<ul class="rows" style="margin-top:14px">${items.map(food).map(m => `<li><div><b><bdi>${esc(m.n)}</bdi></b>${m.q ? `<small><bdi>${esc(m.q)}</bdi></small>` : ''}</div><button data-a="meal" data-id="${esc(m.id)}" aria-label="עריכת ${esc(m.n)}" style="min-height:44px"><b>${m.g} גרם</b><small>חלבון</small></button></li>`).join('')}</ul>` : `<p class="empty">כתוב מה אכלת וכמה, למשל 200 גרם חזה עוף, והחלבון יחושב מרשימת מאכלים מובנית. אפשר גם לכתוב רק מספר גרמים.</p>`}`;
 }
 
+/* ---------- correcting when a workout began and ended ---------- */
+const hhmm = t => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+// The day stays the one it began on. An end that is earlier than the start is after midnight.
+function hoursOf(w, s) {
+  const ok = v => /^\d\d:\d\d/.test(v || ''), at = (t, v) => { const d = new Date(t), [h, m] = v.split(':').map(Number); d.setHours(h, m, 0, 0); return d; };
+  if (!ok(s.from) || !ok(s.to) || s.from.slice(0, 5) === s.to.slice(0, 5)) return null;
+  const start = s.from.slice(0, 5) === hhmm(w.start) ? w.start : +at(w.start, s.from), e = at(start, s.to); if (e <= start) e.setDate(e.getDate() + 1);
+  return { start, end: Math.abs(w.end - e) < 6e4 && s.to.slice(0, 5) === hhmm(w.end) && w.end > start ? w.end : +e };
+}
+const hoursText = (w, s) => { const h = hoursOf(w, s); return h ? `משך האימון: ${dur(h.end - h.start)}${dayKey(h.end) !== dayKey(h.start) ? '. הסיום הוא אחרי חצות' : ''}` : ''; };
 /* ---------- sheets ---------- */
 const T = s => `<h2 id="dt" tabindex="-1" autofocus>${s}</h2>`;
 const close = (s = 'חזרה') => `<button type="button" class="btn" data-a="close">${s}</button>`;
@@ -339,9 +362,14 @@ const SHEETS = {
     ${s.open ? `<ul class="colors">${COLORS.map(x => { const u = types().find(t => t.color === x.id && t.id !== s.id); return `<li><button type="button" data-a="color" data-id="${x.id}" aria-pressed="${x.id === c.id}"><i style="--c:${x.hex}"></i><span>${x.n}</span><small class="dim">${u ? `<bdi>${esc(u.name)}</bdi>` : ''}</small></button></li>`; }).join('')}</ul>` : ''}</div>
     ${err(s)}<button class="btn go">${s.id ? 'שמירה' : 'הוספה'}</button>${s.id ? `<button type="button" class="btn red" data-a="delType">${s.del ? 'לחץ שוב למחיקה' : 'מחיקת סוג האימון'}</button>` : rows('types').length ? `<div><label>אימונים שהוספת</label><ul class="rows">${rows('types').map(t => `<li><b><bdi>${esc(t.name)}</bdi></b><button type="button" class="link" data-a="editType" data-id="${esc(t.id)}">עריכה</button></li>`).join('')}</ul></div>` : ''}${close()}</form>`; },
   ex: s => {
-    const fig = s.fig || guessFig(s.name || ''), ty = curType(), other = s.id ? [] : rows('exercises').filter(e => !e.types.includes(ty));
-    return `<form data-f="ex">${T(s.id ? 'עריכת תרגיל' : 'תרגיל חדש')}
-    ${other.length && !s.name ? `<div><label>תרגילים מאימונים אחרים</label><div class="chips" style="margin-top:0">${other.map(e => `<button type="button" data-a="share" data-id="${esc(e.id)}"><bdi>${esc(e.name)}</bdi></button>`).join('')}</div></div>` : ''}
+    const ty = curType(), head = s.slot && exsOf(ty).find(e => e.slot === s.slot), all = rows('exercises'), fig = s.fig || guessFig(s.name || '');
+    // A list takes exercises already kept elsewhere for the same muscle; a workout takes those of other workouts, one for each list.
+    const other = s.id ? [] : head ? all.filter(e => slotOf(e) !== s.slot && muscle(e) === head.mus) : all.filter((e, i) => !e.types.includes(ty) && all.findIndex(x => slotOf(x) === slotOf(e)) === i);
+    const ideas = head ? [...new Set(head.kin.flatMap(k => ideasFor({ ...k, mus: head.mus })))].filter(n => !all.some(e => sameName(e.name, n))) : [];
+    if (s.clash) return `<form data-f="ex">${T('זו לא אותה קבוצת שריר')}<p><bdi>${esc(s.name)}</bdi> הוא תרגיל ל<b>${MUSCLES[s.clash]}</b>, והרשימה של <bdi>${esc(head.name)}</bdi> היא ל<b>${MUSCLES[head.mus]}</b>. בטוח שלהוסיף אותו לרשימה?</p><button class="btn go">כן, להוסיף בכל זאת</button><button type="button" class="btn" data-a="unclash">לא, לחזור</button></form>`;
+    return `<form data-f="ex">${T(s.id ? 'עריכת תרגיל' : head ? 'הוספה לרשימה' : 'תרגיל חדש')}
+    ${head ? `<p class="dim">תרגיל שאפשר לעשות במקום <bdi>${esc(head.name)}</bdi> (${MUSCLES[head.mus]}).</p>${ideas.length && !s.name ? `<div><label>רעיונות</label><div class="chips" style="margin-top:0">${ideas.map(n => `<button type="button" data-a="idea" data-id="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>` : ''}` : ''}
+    ${other.length && !s.name ? `<div><label>${head ? 'תרגילים שכבר רשומים אצלך' : 'תרגילים מאימונים אחרים'}</label><div class="chips" style="margin-top:0">${other.map(e => `<button type="button" data-a="${head ? 'join' : 'share'}" data-id="${esc(e.id)}"><bdi>${esc(e.name)}</bdi></button>`).join('')}</div></div>` : ''}
     <div><label for="en">שם התרגיל</label><input id="en" data-s="name" maxlength="60" autocomplete="off" placeholder="Bench press" value="${esc(s.name)}"></div>
     <div class="who"><span id="figp">${drawFig(fig)}</span><button type="button" class="link" data-a="figs">${s.figs ? 'סגירת הציורים' : 'החלפת ציור'}</button></div>
     ${s.figs ? `<div class="pick">${Object.keys(FIGS).map(k => `<button type="button" data-a="fig" data-id="${k}" aria-pressed="${k === fig}" aria-label="${esc(FIGS[k].n)}">${drawFig(k)}</button>`).join('')}</div>` : ''}
@@ -349,7 +377,7 @@ const SHEETS = {
     <fieldset><legend>איך נמדד המשקל</legend>${Object.entries(MODES).map(([k, m]) => `<label class="opt"><input type="radio" id="m-${k}" name="mode" data-s="mode" value="${k}"${s.mode === k ? ' checked' : ''}><span><b>${m.n}</b><span class="dim sm">${m.d}</span></span></label>`).join('')}</fieldset>
     ${s.id ? '' : `<div><label for="ew">משקל עבודה נוכחי, בק״ג (לא חובה)</label><input id="ew" data-s="w" inputmode="decimal" autocomplete="off" value="${esc(s.w)}"></div>`}
     ${err(s)}<button class="btn go">${s.id ? 'שמירה' : 'הוספת התרגיל'}</button>
-    ${s.id ? `<button type="button" class="btn red" data-a="delEx">${s.del ? (S.exercises[s.id]?.types.length > 1 ? 'לחץ שוב להסרה מהאימון הזה' : 'לחץ שוב למחיקת התרגיל וההתקדמות שלו') : 'הסרת התרגיל'}</button>` : ''}${close()}</form>`;
+    ${s.id && all.some(e => e.id !== s.id && slotOf(e) === slotOf({ id: s.id, ...S.exercises[s.id] })) ? '<button type="button" class="btn" data-a="split">הפיכה לתרגיל נפרד</button>' : ''}${s.id ? `<button type="button" class="btn red" data-a="delEx">${s.del ? (S.exercises[s.id]?.types.length > 1 ? 'לחץ שוב להסרה מהאימון הזה' : 'לחץ שוב למחיקת התרגיל וההתקדמות שלו') : 'הסרת התרגיל'}</button>` : ''}${close()}</form>`;
   },
   weight: s => {
     const e = S.exercises[s.id]; if (!e) return '';
@@ -364,7 +392,9 @@ const SHEETS = {
   },
   workout: s => {
     const w = S.workouts[s.id]; if (!w) return ''; const it = Object.values(w.items || {});
-    return `<form data-f="noop">${T(`<bdi>${esc(w.name)}</bdi>`)}<p class="dim">${fWeek(w.start)}, ${fLong(w.start)}<br>${fTime(w.start)} עד ${fTime(w.end)}, ${dur(w.end - w.start)}</p>${it.length ? `<ul class="rows">${it.map(i => `<li><b><bdi>${esc(i.name)}</bdi></b><span class="dim">${i.w == null ? '' : kg(i.w, i.mode)}</span></li>`).join('')}</ul>` : '<p>לא סומנו תרגילים.</p>'}<button type="button" class="btn red" data-a="delW">${s.del ? 'לחץ שוב למחיקה סופית' : 'מחיקת האימון'}</button>${close('סגירה')}</form>`;
+    return `<form data-f="hours">${T(`<bdi>${esc(w.name)}</bdi>`)}<p class="dim">${fWeek(w.start)}, ${fLong(w.start)}${s.edit ? '' : `<br>${fTime(w.start)} עד ${fTime(w.end)}, ${dur(w.end - w.start)}`}</p>
+    ${s.edit ? `<div class="hours"><div><label for="hs">שעת התחלה</label><input id="hs" type="time" data-s="from" value="${esc(s.from)}"></div><div><label for="he">שעת סיום</label><input id="he" type="time" data-s="to" value="${esc(s.to)}"></div></div><p id="hsum" class="dim" aria-live="polite">${hoursText(w, s)}</p>${err(s)}<button class="btn go">שמירת השעות</button><button type="button" class="btn" data-a="hours">ביטול</button>`
+      : `${it.length ? `<ul class="rows">${it.map(i => `<li><b><bdi>${esc(i.name)}</bdi></b><span class="dim">${i.w == null ? '' : kg(i.w, i.mode)}</span></li>`).join('')}</ul>` : '<p>לא סומנו תרגילים.</p>'}<button type="button" class="btn" data-a="hours">עריכת השעות</button><button type="button" class="btn red" data-a="delW">${s.del ? 'לחץ שוב למחיקה סופית' : 'מחיקת האימון'}</button>${close('סגירה')}`}</form>`;
   },
   goal: s => `<form data-f="goal">${T('יעד חלבון יומי')}<div><label for="gg">גרם ליום</label><input id="gg" data-s="g" inputmode="numeric" autocomplete="off" placeholder="140" value="${esc(s.g)}"></div>${err(s)}<button class="btn go">שמירת היעד</button>${close()}</form>`,
   meal: s => `<form data-f="meal">${T(s.id ? 'עריכה' : 'הוספה ידנית')}${s.ask ? '<p class="dim">המאכל הזה לא ברשימה. כתוב כמה חלבון היה בו לפי האריזה, ובפעם הבאה הוא יחושב לבד.</p>' : ''}<div><label for="mn">מה אכלת</label><input id="mn" data-s="n" maxlength="80" autocomplete="off" value="${esc(s.n)}"></div><div><label for="mq">משקל או כמות (לא חובה)</label><input id="mq" data-s="q" maxlength="40" autocomplete="off" placeholder="200 גרם" value="${esc(s.q)}"></div><div><label for="mg">חלבון, בגרמים</label><input id="mg" data-s="g" inputmode="decimal" autocomplete="off" value="${esc(s.g)}">${s.low || s.src ? `<p class="dim sm" style="margin-top:8px">${s.low ? 'הכמות או המתכון לא ודאיים, לכן נרשם הצד הנמוך. ' : ''}${s.src ? `<a href="${esc(s.src)}" target="_blank" rel="noopener noreferrer">מקור הערך</a>` : ''}</p>` : ''}</div>${err(s)}<button class="btn go">שמירה</button>${s.id ? '<button type="button" class="btn red" data-a="delMeal">מחיקה</button>' : ''}${close()}</form>`,
@@ -469,11 +499,12 @@ const open = (k, o = {}) => { ui.sheet = { k, ...o }; };
 const fail = m => { ui.sheet.err = m; ui.sheet.del = null; render(); };
 
 /* ---------- actions ---------- */
-const NOWRITE = new Set(['grip', 'compass', 'tab', 'tab', 'plan', 'colors', 'color', 'month', 'selDay', 'editType', 'install', 'day', 'openW', 'goTrain', 'retry', 'figs', 'fig', 'step', 'unconfirm']);
+const NOWRITE = new Set(['slot', 'unclash', 'idea', 'grip', 'compass', 'tab', 'tab', 'plan', 'colors', 'color', 'month', 'selDay', 'editType', 'install', 'day', 'openW', 'goTrain', 'retry', 'figs', 'fig', 'step', 'unconfirm']);
 const A = {
-  tab: d => { ui.tab = d.id; ui.day = null; ui.plan = null; ui.month = null; ui.sel = null; foodErr = ''; },
+  slot: d => { ui.slot = ui.slot === d.id ? null : d.id; },
+  tab: d => { ui.slot = null; ui.tab = d.id; ui.day = null; ui.plan = null; ui.month = null; ui.sel = null; foodErr = ''; },
   goTrain: () => { ui.tab = 'train'; },
-  plan: d => { ui.plan = d.id || null; },
+  plan: d => { ui.slot = null; ui.plan = d.id || null; },
   compass: () => { startCompass(); },
   grip: () => { toast('לחץ לחיצה ארוכה על שלושת הקווים וגרור'); },
   close: () => { ui.sheet = null; },
@@ -497,7 +528,21 @@ const A = {
   unconfirm: () => { ui.sheet.confirm = false; },
   figs: () => { ui.sheet.figs = !ui.sheet.figs; },
   fig: d => { ui.sheet.fig = d.id; ui.sheet.figs = false; },
-  share: d => { const e = S.exercises[d.id]; save('exercises', d.id, { ...e, types: [...e.types, curType()] }); ui.sheet = null; },
+  // An exercise comes with everything in its list.
+  share: d => { const ty = curType(), slot = slotOf({ id: d.id, ...S.exercises[d.id] }); for (const [id, e] of Object.entries(S.exercises)) if (slotOf({ id, ...e }) === slot && !e.types.includes(ty)) save('exercises', id, { ...e, types: [...e.types, ty] }); ui.sheet = null; },
+  // Doing another exercise instead: a mark already given today moves with the choice.
+  choose: d => {
+    const ty = curType(), was = exsOf(ty).find(e => e.slot === d.slot), e = S.exercises[d.id], w = active(); ui.slot = null;
+    if (!was || !e || was.id === d.id) return;
+    setPick(ty, d.slot, d.id);
+    if (w?.items?.[was.id]) put('workouts', { ...w, items: Object.fromEntries(Object.entries(w.items).filter(([id]) => id !== d.id).map(([id, it]) => id === was.id ? [d.id, { name: e.name, mode: e.mode, w: e.w ?? null }] : [id, it])) });
+  },
+  addKin: d => { const e = exsOf(curType()).find(x => x.slot === d.slot); if (e) open('ex', { slot: d.slot, name: '', mode: e.mode, w: '' }); },
+  idea: d => { ui.sheet.name = d.id; ui.sheet.mode = modeOf(d.id); ui.sheet.err = ''; },
+  unclash: () => { ui.sheet.clash = null; },
+  join: d => { joinKin(d.id, ui.sheet.slot); },
+  split: () => { const s = ui.sheet; save('exercises', s.id, { ...S.exercises[s.id], g: newId() }); ui.sheet = null; ui.slot = null; toast('עכשיו זה תרגיל נפרד'); },
+  hours: () => { const s = ui.sheet, w = S.workouts[s.id]; s.edit = !s.edit; s.del = false; s.err = ''; s.from = hhmm(w.start); s.to = hhmm(w.end); },
   delType: () => { const s = ui.sheet; if (!s.del) { s.del = true; return; } save('types', s.id, null); ui.sheet = null; },
   editType: d => { const t = S.types[d.id]; open('type', { id: d.id, name: t.name, color: t.color || 'gray' }); },
   colors: () => { ui.sheet.open = !ui.sheet.open; },
@@ -517,6 +562,13 @@ const A = {
   meal: d => { const m = food(mealsOf(curDay()).find(x => x.id === d.id)); open('meal', { id: m.id, day: curDay(), n: m.n, q: m.q, g: m.g, src: m.src, low: m.low }); },
   delMeal: () => { const s = ui.sheet; setDay(s.day, mealsOf(s.day).filter(m => m.id !== s.id)); ui.sheet = null; }
 };
+// Moves an exercise the person already has, with its weights, into a list.
+function joinKin(id, slot) {
+  const ty = curType(), e = S.exercises[id], head = exsOf(ty).find(x => x.slot === slot), w = active(); if (!e || !head) return;
+  save('exercises', id, { ...e, g: slot, types: [...new Set([...e.types, ty])] });
+  setPick(ty, slot, w?.items?.[id] && !w.items[head.id] ? id : head.id);
+  ui.sheet = null; ui.slot = slot; toast('נוסף לרשימה');
+}
 const r2 = n => Math.round(n * 100) / 100;
 function addMeals(day, list) {
   setDay(day, [...mealsOf(day), ...list.map(m => ({ id: newId(), n: m.n, q: m.q || '', g: r1(m.g), at: Date.now(), ...(m.src ? { src: m.src } : {}), ...(m.low ? { low: true } : {}), ...(m.own ? { own: true } : {}) }))]);
@@ -618,13 +670,24 @@ const F = {
   },
   ex: s => {
     const n = (s.name || '').trim(), ty = curType(); if (!ty) { ui.sheet = null; return render(); } if (!n) return fail('כתוב את שם התרגיל.');
-    if (Object.entries(S.exercises).some(([id, e]) => id !== s.id && e.types.includes(ty) && e.name.toLowerCase() === n.toLowerCase())) return fail('התרגיל הזה כבר נמצא באימון.');
+    const head = s.slot && exsOf(ty).find(e => e.slot === s.slot), twin = head && rows('exercises').find(e => sameName(e.name, n));
+    if (s.slot && !head) { ui.sheet = null; return render(); }
+    if (head) {
+      if (twin && slotOf(twin) === s.slot && twin.types.includes(ty)) return fail('התרגיל הזה כבר ברשימה.');
+      // Only a muscle that is known for sure is worth a question.
+      const mus = twin ? muscle(twin) : muscleOf(n, s.fig || guessFig(n));
+      if (mus !== 'other' && head.mus !== 'other' && mus !== head.mus && !s.clash) { s.clash = mus; s.err = ''; return render(); }
+      if (twin) { joinKin(twin.id, s.slot); return render(); }
+    } else if (Object.entries(S.exercises).some(([id, e]) => id !== s.id && e.types.includes(ty) && e.name.toLowerCase() === n.toLowerCase())) return fail('התרגיל הזה כבר נמצא באימון.');
     const fig = s.fig || guessFig(n);
     if (s.id) save('exercises', s.id, { ...S.exercises[s.id], name: n, mode: s.mode, fig, m: s.m || null });
     else {
       const has = String(s.w ?? '').trim() !== '', w = has ? num(s.w) : s.mode === 'body' ? 0 : null;
-      if (has && !(w >= 0 && w <= 1000)) return fail('המשקל צריך להיות מספר, למשל 42.5.');
-      save('exercises', newId(), { name: n, mode: s.mode, fig, types: [ty], at: Date.now(), w, log: w == null ? [] : [{ w, at: Date.now() }] });
+      if (has && !(w >= 0 && w <= 1000)) { s.clash = null; return fail('המשקל צריך להיות מספר, למשל 42.5.'); }
+      // A name that says nothing about the muscle takes the drawing and the muscle of the list it joins.
+      const kin = head ? { g: s.slot, types: [...head.types], ...(muscleOf(n, fig) === 'other' ? { fig: head.fig, m: head.mus } : {}) } : {};
+      if (head) { setPick(ty, s.slot, head.id); ui.slot = s.slot; toast('נוסף לרשימה'); }
+      save('exercises', newId(), { name: n, mode: s.mode, fig, types: [ty], ...kin, at: Date.now(), w, log: w == null ? [] : [{ w, at: Date.now() }] });
     }
     ui.sheet = null; render();
   },
@@ -636,6 +699,12 @@ const F = {
     save('exercises', s.id, { ...e, w, log: [...logOf(e), { w, at: Date.now() }].slice(-400) });
     const a = active(); if (a?.items?.[s.id]) put('workouts', { ...a, items: { ...a.items, [s.id]: { ...a.items[s.id], w } } });
     toast(e.w != null && w > e.w ? `עלית ב־${r2(w - e.w)} ק״ג` : 'המשקל עודכן'); ui.sheet = null; render();
+  },
+  hours: s => {
+    const w = S.workouts[s.id]; if (!s.edit || !w) return; const h = hoursOf(w, s);
+    if (!h) return fail('כתוב שעת התחלה ושעת סיום שונות.');
+    if (h.end > Date.now() + 6e4) return fail('שעת הסיום עוד לא הגיעה. בדוק את השעות.');
+    save('workouts', s.id, { ...w, ...h }); s.edit = false; s.err = ''; toast('השעות עודכנו'); render();
   },
   cancel: () => { const w = active(); if (w) save('workouts', w.id, null); ui.sheet = null; toast('האימון בוטל'); render(); },
   finish: s => {
@@ -685,7 +754,7 @@ const F = {
 const HOLD = 320, GAP = 8;
 function moveEx(ul, id, to) {
   const type = ul.dataset.type, before = new Map([...ul.children].map(li => [li.dataset.ex, li.getBoundingClientRect().top]));
-  const ids = exsOf(type).map(e => e.id), from = ids.indexOf(id); to = Math.max(0, Math.min(ids.length - 1, to));
+  const list = exsOf(type), ids = list.map(e => e.slot), from = list.findIndex(e => e.id === id); to = Math.max(0, Math.min(ids.length - 1, to));
   if (from >= 0 && from !== to) { ids.splice(to, 0, ids.splice(from, 1)[0]); save('settings', null, { ...S.settings, order: { ...S.settings.order, [type]: ids } }); }
   for (const li of ul.children) li.style.transform = '';
   ul.classList.remove('sorting'); ul.querySelector('.lift')?.classList.remove('lift');
@@ -695,6 +764,7 @@ function moveEx(ul, id, to) {
 }
 function lift() {
   const d = drag, main = $('main'); if (!canWrite()) { drag = null; return; }
+  if (ui.slot) { const id = d.li.dataset.ex; ui.slot = null; render(); d.li = [...document.querySelectorAll('.exs li')].find(x => x.dataset.ex === id); try { d.li.querySelector('.grip').setPointerCapture(d.id); } catch {} }
   d.on = true; d.ul = d.li.parentElement; d.all = [...d.ul.children]; d.i = d.to = d.all.indexOf(d.li); d.scroll = main.scrollTop;
   d.box = d.all.map(li => { const b = li.getBoundingClientRect(); return { top: b.top, h: b.height, mid: b.top + b.height / 2 }; });
   d.ul.classList.add('sorting'); d.li.classList.add('lift'); try { navigator.vibrate?.(12); } catch {}
@@ -759,12 +829,13 @@ document.addEventListener('click', e => {
     return;
   }
   fresh = false; A[a](b.dataset); render(); if (a === 'tick') landed(b.dataset.id);
+  if (a === 'slot' || a === 'addKin') document.querySelector('.kin')?.closest('li').scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' });
 });
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target.dataset.f; if (f && canWrite()) F[f](ui.sheet); });
 document.addEventListener('input', e => {
   const t = e.target, s = ui.sheet;
   if (t.id === 'food') ui.food = t.value;
-  if (t.dataset.s && s) { s[t.dataset.s] = t.value; if (t.id === 'en' && !s.fig) $('figp').innerHTML = drawFig(guessFig(t.value)); if (s.k === 'product') $('psum').innerHTML = sumOf(s); }
+  if (t.dataset.s && s) { s[t.dataset.s] = t.value; if (t.id === 'en' && !s.fig) $('figp').innerHTML = drawFig(guessFig(t.value)); if (s.k === 'product') $('psum').innerHTML = sumOf(s); if (s.k === 'workout' && s.edit) $('hsum').textContent = hoursText(S.workouts[s.id], s); }
 });
 document.addEventListener('change', e => { if (e.target.id === 'stat') { ui.stat = e.target.value; render(); } });
 $('dlg').addEventListener('cancel', e => { e.preventDefault(); ui.sheet = null; render(); });

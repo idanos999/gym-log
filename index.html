@@ -160,6 +160,16 @@ main .btn.edit{width:auto;padding-inline:28px}
 .exs .cut{position:relative;margin-top:13px}
 .exs .cut::before{content:"";position:absolute;top:-11px;inset-inline:28px;height:1px;background:color-mix(in srgb,var(--eq) 45%,var(--line))}
 .exs .name{display:block;width:100%;font-weight:700;font-size:18px;font-stretch:90%;line-height:1.25;min-height:44px;padding:9px 0 13px;margin:-7px 0;overflow-wrap:anywhere}
+.exs .nm{display:flex;align-items:flex-start}.exs .nm .name{width:auto;flex:0 1 auto;min-width:0}
+.swap{flex:none;display:grid;place-items:center;width:44px;height:44px;margin:-7px 0 -7px -8px;color:var(--dim)}.swap .ic{width:20px;height:20px}
+.kin{grid-column:1/-1;display:grid;gap:2px;padding:6px;margin:2px -6px -4px;border-radius:20px;background:var(--soft)}
+.done .kin{background:var(--card)}
+.kin button{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:48px;padding:6px 12px;border-radius:16px;overflow-wrap:anywhere}
+.kin [aria-pressed=true]{background:var(--card);font-weight:700}.done .kin [aria-pressed=true]{background:var(--soft)}
+.kin bdi{text-align:right}.kin small{font-size:14px;font-weight:400;color:var(--dim)}
+.dot2{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;border:2px solid var(--eq);color:transparent}.dot2 .ic{width:14px;height:14px;stroke-width:3}
+[aria-pressed=true]>.dot2{background:var(--plate);border-color:var(--plate);color:var(--on)}.more .dot2{border-color:transparent;color:var(--green)}.more .dot2 .ic{width:22px;height:22px;stroke-width:2.2}
+.hours{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.hours input{appearance:none;-webkit-appearance:none;direction:ltr;text-align:center;font-size:24px;font-weight:700;min-width:0}.hours input{position:relative;padding-inline:8px;font-variant-numeric:tabular-nums}.hours input::-webkit-date-and-time-value{text-align:center}.hours input::-webkit-datetime-edit{text-align:center}.hours input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0}
 .exs .wt{display:block;max-width:100%;color:var(--dim)}
 .exs .wt b{display:inline-block;font-weight:600;background:var(--soft);border-radius:17px;padding:5px 13px;line-height:24px}
 .exs .wt span{display:block;font-size:14px;margin-top:5px}

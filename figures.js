@@ -12,10 +12,10 @@ const FIGS = {
   pushup: { n: 'שכיבות סמיכה', h: [10,31], b: 'M17 34L54 50M20 35L18 52', e: 'M5 55H59', k: 'push.?up|press.?up|שכיבות סמיכה|שכיבות שמיכה' },
   pulldown: { n: 'פולי עליון', h: [32,20], b: 'M15 12L20 26L32 29L44 26L49 12M32 28V45L22 47V60M32 45L42 47V60', e: 'M32 2V8M8 15L15 10H49L56 15M20 52H44', k: 'pull.?down|pull.?over|\\blats?\\b|פולי עליון|משיכת פולי' },
   pullup: { n: 'מתח', h: [32,17], b: 'M17 7L21 22L32 26L43 22L47 7M32 25V42L27 58M32 42L37 58', e: 'M4 6H60', k: 'pull.?up|chin.?up|^מתח| מתח' },
-  facepull: { n: 'פייס פול', h: [20,15], b: 'M20 22V42L16 59M20 42L27 59M21 24L33 26L31 14', e: 'M57 4V60M57 14H28', k: 'face.?pull|rear delt|reverse (fly|pec|cable)|כתף אחורית|פייס' },
+  facepull: { n: 'פייס פול', h: [20,15], b: 'M20 22V42L16 59M20 42L27 59M21 24L33 26L31 14', e: 'M57 4V60M57 14H28', k: 'פרפר (הפוך|אחורי)|face.?pull|rear delt|reverse (fly|pec|cable)|כתף אחורית|פייס' },
   bentrow: { n: 'חתירה בהטיה', h: [12,24], b: 'M18 28L40 34L34 46L38 58M23 30L30 38L26 47', e: 'M5 59H59', p: [[25,48,8]], k: 'bent|טי.?בר|barbell row|dumbbell row|t.?bar|pendlay|חתירה בהטי|חתירה במוט|חתירת מוט|חתירה עם מוט' },
   row: { n: 'חתירה בישיבה', h: [21,18], b: 'M21 25V47L36 40L49 48M21 28L26 38L38 33', e: 'M8 51H36M20 51V60M52 38V56M38 33H58M58 4V60', k: 'row|חתירה' },
-  curl: { n: 'כפיפת מרפק', h: [26,13], b: 'M26 20V41L22 59M26 41L33 59M26 23L26 37L40 28', e: '', p: [[43,26,6]], k: 'curl|bicep|preacher|hammer|בייספס|ביספס|יד קדמית|כפיפת מרפק|כפיפות מרפק|פטיש' },
+  curl: { n: 'כפיפת מרפק', h: [26,13], b: 'M26 20V41L22 59M26 41L33 59M26 23L26 37L40 28', e: '', p: [[43,26,6]], k: 'curl|bicep|preacher|hammer(?! strength)|בייספס|ביספס|יד קדמית|כפיפת מרפק|כפיפות מרפק|פטיש' },
   rdl: { n: 'דדליפט רומני', h: [9,25], b: 'M16 28L41 27L38 42L39 58M20 28L24 46', e: 'M5 59H59', p: [[25,48,7]], k: 'rdl|romanian|back ext|hyper|stiff|רומני|good ?morning' },
   deadlift: { n: 'דדליפט', h: [17,15], b: 'M21 22L38 37L30 47L34 58M24 25L25 48', e: 'M5 59H59', p: [[25,50,8]], k: 'deadlift|דדליפט|דד ליפט' },
   legpress: { n: 'לחיצת רגליים', h: [10,28], b: 'M14 35L24 51L32 35L46 26M16 38L23 44', e: 'M5 37L19 57H34M38 14L54 38M46 26L56 19', p: [[57,18,5]], k: 'leg press|לחיצת רגל|hack|לחיצות רגל' },
@@ -41,7 +41,22 @@ const MUSCLE = Object.fromEntries(Object.entries({
 const FOREARM = /(^|\s)[הל]?אמ(ה|ות)(?=\s|$)|שורש(י)? (כף|היד|יד|כפ)|שורשי? כפות|פרק(י)? (כף )?ה?יד|זרוע תחתונה|forearm|wrist|reverse curl|gripper|finger curl/i;
 // An exercise belongs to the group chosen by hand, else to what its name says, else to what its drawing works.
 const MUSCLES = { chest: 'חזה', back: 'גב', shoulders: 'כתפיים', biceps: 'יד קדמית', triceps: 'יד אחורית', forearms: 'אמות', quads: 'ירך קדמית', hams: 'ירך אחורית וישבן', calves: 'תאומים', core: 'בטן', other: 'אחר' };
-const muscleOf = (name, fig, chosen) => MUSCLES[chosen] ? chosen : FOREARM.test(name) ? 'forearms' : MUSCLE[fig] || 'other';
+const muscleOf = (name, fig, chosen) => MUSCLES[chosen] ? chosen : FOREARM.test(name) ? 'forearms' : MUSCLE[fig] || WORDS.find(([, w]) => w.test(name))?.[0] || 'other';
+// For names no drawing matches but that say the muscle outright.
+const WORDS = [['core', /הרמ(ת|ות) (ברכיי?ם|רגל)|leg raise|knee raise/i], ['back', /פול.?אובר|פולי (אמצעי|תחתון)/], ['triceps', /תלת.?ראשי/], ['biceps', /דו.?ראשי|זרוע/], ['chest', /חזה|chest|\bpec/i], ['shoulders', /כתפ|כתף|shoulder|delt/i], ['back', /(^|\s)[הל]?גב(י|\s|$)|רחב גבי|\bback\b|\blats?\b/i], ['hams', /ישבן|עכוז|ירך אחורי|glute/i], ['quads', /רגליי?ם|ירך|ארבע.?ראשי|\blegs?\b/i], ['core', /ליבה|אלכסונ|oblique/i]];
+// Ways to train the same thing, offered when adding to an exercise's list.
+const by = (n, ...ways) => ways.map(w => `${n} ${w}`);
+const PRESS = ['במוט', 'במשקולות', 'במכונה', 'בסמית׳'], ROWS = by('חתירה', 'במוט', 'במשקולת', 'בכבל', 'במכונה'), LATS = ['פולי עליון באחיזה רחבה', 'פולי עליון באחיזה צרה', 'מתח', 'מתח במכונת עזר'], SQUATS = [...by('סקוואט', 'במוט', 'בסמית׳', 'במכונה'), 'האק סקוואט', 'לחיצת רגליים'];
+const IDEAS = {
+  incline: by('לחיצת חזה עליון', ...PRESS), bench: by('לחיצת חזה', ...PRESS), fly: by('פרפר', 'במכונה', 'בכבלים', 'במשקולות'), dip: ['מקבילים', 'מקבילים במכונה', 'שכיבות סמיכה'], pushup: ['שכיבות סמיכה', 'מקבילים'],
+  shpress: by('לחיצת כתפיים', ...PRESS), latraise: by('הרחקת כתפיים', 'במשקולות', 'בכבל', 'במכונה'), facepull: ['פייס פול', 'פרפר הפוך במכונה', 'כתף אחורית במשקולות'], shrug: by('משיכת כתפיים', 'במשקולות', 'במוט'),
+  ohtri: [...by('פשיטת מרפק מעל הראש', 'בכבל', 'במשקולת'), 'לחיצה צרפתית במוט'], pushdown: by('פשיטת מרפק', 'בכבל עם חבל', 'בכבל עם מוט', 'בכבל ביד אחת'), curl: [...by('כפיפת מרפק', 'במשקולות', 'במוט', 'בכבל', 'במכונה'), 'פטישים'],
+  pulldown: LATS, pullup: LATS, bentrow: ROWS, row: ROWS, deadlift: ['דדליפט במוט', 'דדליפט סומו'], squat: SQUATS, legpress: SQUATS, legext: by('פשיטת ברך', 'במכונה', 'ברגל אחת'), lunge: ['לאנג׳ במשקולות', 'לאנג׳ בסמית׳', 'סקוואט בולגרי'],
+  rdl: by('דדליפט רומני', 'במוט', 'במשקולות', 'בסמית׳'), legcurl: by('כפיפת ברך', 'בישיבה', 'בשכיבה'), hip: by('היפ ת׳ראסט', 'במוט', 'במכונה', 'בסמית׳'), calf: by('הרמת עקבים', 'בעמידה', 'בישיבה', 'בסמית׳'), abs: ['כפיפות בטן', 'כפיפות בטן בכבל', 'פלאנק'],
+  forearms: by('כפיפת שורש כף היד', 'במשקולות', 'במוט', 'בכבל')
+};
+const ideasFor = e => (e.mus === 'forearms' ? IDEAS.forearms : MUSCLE[e.fig] === e.mus ? IDEAS[e.fig] : null) || [];
+const modeOf = name => /בכבל|במכונה|פולי/.test(name) ? 'stack' : /^מתח|^מקבילים|^שכיבות|^פלאנק|^כפיפות בטן$/.test(name) ? 'body' : 'side';
 const drawFig = id => {
   const f = FIGS[id] || FIGS.other;
   return `<svg class="fig" viewBox="0 0 64 64" aria-hidden="true"><path class="eq" d="${f.e || 'M0 0'}"/><path class="man" d="${f.b}"/><circle class="head" cx="${f.h[0]}" cy="${f.h[1]}" r="5.5"/>${(f.p || []).map(([x, y, r]) => `<circle class="plate" cx="${x}" cy="${y}" r="${r}"/>`).join('')}</svg>`;

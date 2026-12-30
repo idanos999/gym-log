@@ -4,8 +4,9 @@ const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const PLUS = icon('M12 5V19M5 12H19'), CHECK = icon('M5 12.5L10 17.5L19 7'), PEN = icon('M5 19L6 15L16 5L19 8L9 18Z');
+const MEMO = icon('M5 4H19V14.5L13.5 20H5ZM19 14.5H13.5V20M8.5 8.5H15.5M8.5 12H12');
 const CAM = icon('M4 8H8L9.5 5.5H14.5L16 8H20V19H4ZM12 10A3.2 3.2 0 1 0 12 16.4A3.2 3.2 0 1 0 12 10');
-const RELEASE = 4; // same number as VERSION in sw.js
+const RELEASE = 5; // same number as VERSION in sw.js
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const DAY = 864e5;
 
@@ -137,6 +138,8 @@ const curMonth = () => ui.month || thisMonth();
 const shiftMonth = (m, n) => { const [y, mo] = m.split('-').map(Number); return dayKey(new Date(y, mo - 1 + n, 1, 12)).slice(0, 7); };
 const lastRise = e => { const l = logOf(e); for (let i = l.length - 1; i > 0; i--) if (l[i].w > l[i - 1].w) return l[i].at; return l[0].at; };
 const STUCK_DAYS = 21;
+// The date by the weight turns yellow after a week without a raise and red after two.
+const dateOf = e => { if (!logOf(e).length) return ''; const n = daysAgo(lastRise(e)), late = n > 14 ? 'late' : n > 7 ? 'soon' : ''; return `<span${late ? ` class="${late}"` : ''}>מ־${fDate(since(e))}${late ? `<i class="sr">, לא עלית במשקל ${n} ימים</i>` : ''}</span>`; };
 // Food and its weight are separate. Entries saved before that had both in the name, so take the weight out of it.
 const QTY = /(?:כ-|כ־)?\d+(?:[.,]\d+)?\s*(?:גרם|גר[׳']|ג[׳']|ק["״]ג|קילו|מ["״]ל|ליטר|kg|ml|g(?:r|rams?)?)(?![א-תa-z])/i;
 function food(m) {
@@ -224,13 +227,20 @@ function vPick(w) {
   return `${stage(`<div class="head"><div><h1>מה מתאמנים היום?</h1><p class="dim">התחלת ב־${fTime(w.start)}</p></div><button class="plus" data-a="sheet" data-k="type" aria-label="הוספת סוג אימון">${PLUS}</button></div>`)}
   ${orbs('pick', t => last[t.id] ? agoText(last[t.id]) : '')}`;
 }
+const vNote = e => `<div class="bubble"><textarea id="memo" rows="1" maxlength="500" placeholder="הערה לתרגיל" aria-label="הערה לתרגיל ${esc(e.name)}">${esc(ui.memo)}</textarea><button data-a="note" data-id="${esc(e.id)}" aria-label="שמירת ההערה">${CHECK}</button></div>`;
+// What was written is kept however the bubble is left. An emptied note is removed.
+function keepNote() {
+  const id = ui.note, e = S.exercises[id], text = (ui.memo || '').trim(); if (!id || !e || !ready || text === (e.note || '')) return;
+  const { note, ...rest } = e; save('exercises', id, text ? { ...rest, note: text } : rest);
+}
+const growNote = () => { const t = $('memo'); if (t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; } };
 const DOWN = 'M6 9L12 15L18 9', UP = 'M6 15L12 9L18 15';
 // The exercises that can take this one's place, and a plus that adds to them.
 const vKin = e => `<div class="kin" role="group" aria-label="תרגילים במקום ${esc(e.name)}">${e.kin.map(k => `<button data-a="choose" data-id="${esc(k.id)}" data-slot="${esc(e.slot)}" aria-pressed="${k.id === e.id}"><span class="dot2">${CHECK}</span><bdi>${esc(k.name)}</bdi><small>${k.w == null ? '' : kg(k.w, k.mode)}</small></button>`).join('')}<button class="more" data-a="addKin" data-slot="${esc(e.slot)}"><span class="dot2">${PLUS}</span><span>הוספת תרגיל לרשימה</span></button></div>`;
 function exList(type, items) {
   const list = exsOf(type);
   if (!list.length) return `<div class="empty">${drawFig('other')}<p>עוד אין תרגילים באימון הזה. הוסף את הראשון, והוא יחכה לך כאן בכל פעם.</p></div>`;
-  return `<ul class="exs${items ? '' : ' plain'}${list.length > 1 ? ' sorts' : ''}" data-type="${esc(type)}">${list.map((e, i) => { const open = ui.slot === e.slot; return `<li class="${[i && e.mus !== list[i - 1].mus ? 'cut' : '', items?.[e.id] ? 'done' : ''].join(' ').trim()}" data-ex="${esc(e.id)}">${list.length > 1 ? `<button class="grip" data-a="grip" data-id="${esc(e.id)}" aria-label="שינוי המיקום של ${esc(e.name)}. במקלדת: חץ למעלה או למטה">${icon('M5 8H19M5 12H19M5 16H19')}</button>` : ''}<button data-a="editEx" data-id="${esc(e.id)}" aria-label="עריכת ${esc(e.name)}">${drawFig(e.fig)}</button><div><div class="nm"><button class="name" data-a="editEx" data-id="${esc(e.id)}"><bdi>${esc(e.name)}</bdi></button><button class="swap" id="sw-${esc(e.slot)}" data-a="slot" data-id="${esc(e.slot)}" aria-expanded="${open}" aria-label="החלפת ${esc(e.name)} בתרגיל אחר">${icon(open ? UP : DOWN)}</button></div><button class="wt" data-a="weight" data-id="${esc(e.id)}"><b>${kg(e.w, e.mode)}</b>${e.w != null ? `<span>מ־${fDate(since(e))}</span>` : ''}</button></div>${items ? `<button class="tick" data-a="tick" data-id="${esc(e.id)}" aria-pressed="${!!items[e.id]}" aria-label="ביצעתי: ${esc(e.name)}">${CHECK}</button>` : `<button class="pen" data-a="editEx" data-id="${esc(e.id)}" aria-label="עריכת ${esc(e.name)}">${PEN}</button>`}${open ? vKin(e) : ''}</li>`; }).join('')}</ul>`;
+  return `<ul class="exs${items ? '' : ' plain'} sorts" data-type="${esc(type)}">${list.map((e, i) => { const open = ui.slot === e.slot; return `<li class="${[i && e.mus !== list[i - 1].mus ? 'cut' : '', items?.[e.id] ? 'done' : ''].join(' ').trim()}" data-ex="${esc(e.id)}"><div class="tools">${list.length > 1 ? `<button class="grip" data-a="grip" data-id="${esc(e.id)}" aria-label="שינוי המיקום של ${esc(e.name)}. במקלדת: חץ למעלה או למטה">${icon('M5 8H19M5 12H19M5 16H19')}</button>` : ''}<button class="memo" id="nt-${esc(e.id)}" data-a="note" data-id="${esc(e.id)}" aria-expanded="${ui.note === e.id}" aria-label="${e.note ? 'הערה' : 'הוספת הערה'} לתרגיל ${esc(e.name)}">${MEMO}${e.note ? '<span class="num">1</span>' : ''}</button></div><button data-a="editEx" data-id="${esc(e.id)}" aria-label="עריכת ${esc(e.name)}">${drawFig(e.fig)}</button><div><div class="nm"><button class="name" data-a="editEx" data-id="${esc(e.id)}"><bdi>${esc(e.name)}</bdi></button><button class="swap" id="sw-${esc(e.slot)}" data-a="slot" data-id="${esc(e.slot)}" aria-expanded="${open}" aria-label="החלפת ${esc(e.name)} בתרגיל אחר">${icon(open ? UP : DOWN)}</button></div><button class="wt" data-a="weight" data-id="${esc(e.id)}"><b>${kg(e.w, e.mode)}</b>${e.w != null ? dateOf(e) : ''}</button></div>${items ? `<button class="tick" data-a="tick" data-id="${esc(e.id)}" aria-pressed="${!!items[e.id]}" aria-label="ביצעתי: ${esc(e.name)}">${CHECK}</button>` : `<button class="pen" data-a="editEx" data-id="${esc(e.id)}" aria-label="עריכת ${esc(e.name)}">${PEN}</button>`}${ui.note === e.id ? vNote(e) : ''}${open ? vKin(e) : ''}</li>`; }).join('')}</ul>`;
 }
 const backBtn = (id, label) => `<button class="back" data-a="plan" data-id="${id}">${icon('M9 5L16 12L9 19')}${label}</button>`;
 function vPlan() {
@@ -483,7 +493,7 @@ function installNote() {
 // The new version opens by itself, but never while something is being written, dragged, photographed or saved.
 let updated = false;
 function refresh() {
-  if (!updated || ui.sheet || ui.food || drag || $('pickfile') || document.querySelector('.fire') || Object.keys(pend).length) return;
+  if (!updated || ui.sheet || ui.note || ui.food || drag || $('pickfile') || document.querySelector('.fire') || Object.keys(pend).length) return;
   updated = false; try { sessionStorage.setItem('gym:tab', ui.tab); } catch {}
   location.reload();
 }
@@ -501,10 +511,11 @@ const fail = m => { ui.sheet.err = m; ui.sheet.del = null; render(); };
 /* ---------- actions ---------- */
 const NOWRITE = new Set(['slot', 'unclash', 'idea', 'grip', 'compass', 'tab', 'tab', 'plan', 'colors', 'color', 'month', 'selDay', 'editType', 'install', 'day', 'openW', 'goTrain', 'retry', 'figs', 'fig', 'step', 'unconfirm']);
 const A = {
-  slot: d => { ui.slot = ui.slot === d.id ? null : d.id; },
-  tab: d => { ui.slot = null; ui.tab = d.id; ui.day = null; ui.plan = null; ui.month = null; ui.sel = null; foodErr = ''; },
+  note: d => { ui.slot = null; if (ui.note === d.id) { ui.note = null; return; } ui.note = d.id; ui.memo = S.exercises[d.id].note || ''; },
+  slot: d => { ui.note = null; ui.slot = ui.slot === d.id ? null : d.id; },
+  tab: d => { ui.slot = ui.note = null; ui.tab = d.id; ui.day = null; ui.plan = null; ui.month = null; ui.sel = null; foodErr = ''; },
   goTrain: () => { ui.tab = 'train'; },
-  plan: d => { ui.slot = null; ui.plan = d.id || null; },
+  plan: d => { ui.slot = ui.note = null; ui.plan = d.id || null; },
   compass: () => { startCompass(); },
   grip: () => { toast('לחץ לחיצה ארוכה על שלושת הקווים וגרור'); },
   close: () => { ui.sheet = null; },
@@ -764,7 +775,7 @@ function moveEx(ul, id, to) {
 }
 function lift() {
   const d = drag, main = $('main'); if (!canWrite()) { drag = null; return; }
-  if (ui.slot) { const id = d.li.dataset.ex; ui.slot = null; render(); d.li = [...document.querySelectorAll('.exs li')].find(x => x.dataset.ex === id); try { d.li.querySelector('.grip').setPointerCapture(d.id); } catch {} }
+  if (ui.slot || ui.note) { const id = d.li.dataset.ex; keepNote(); ui.slot = ui.note = null; render(); d.li = [...document.querySelectorAll('.exs li')].find(x => x.dataset.ex === id); try { d.li.querySelector('.grip').setPointerCapture(d.id); } catch {} }
   d.on = true; d.ul = d.li.parentElement; d.all = [...d.ul.children]; d.i = d.to = d.all.indexOf(d.li); d.scroll = main.scrollTop;
   d.box = d.all.map(li => { const b = li.getBoundingClientRect(); return { top: b.top, h: b.height, mid: b.top + b.height / 2 }; });
   d.ul.classList.add('sorting'); d.li.classList.add('lift'); try { navigator.vibrate?.(12); } catch {}
@@ -821,6 +832,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
   const a = b.dataset.a; if (a === 'grip' && Date.now() - held < 400) return; // the click that ends a drag
   if (!NOWRITE.has(a) && !canWrite()) return;
+  keepNote();
   if (a === 'start') {
     // The start time is the moment of the press; the screen changes once the button has fired.
     if (b.classList.contains('fire')) return;
@@ -829,12 +841,14 @@ document.addEventListener('click', e => {
     return;
   }
   fresh = false; A[a](b.dataset); render(); if (a === 'tick') landed(b.dataset.id);
-  if (a === 'slot' || a === 'addKin') document.querySelector('.kin')?.closest('li').scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' });
+  if (a === 'note' && ui.note) { growNote(); if (!ui.memo) $('memo')?.focus(); }
+  if (a === 'slot' || a === 'addKin' || a === 'note') document.querySelector('.kin,.bubble')?.closest('li').scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' });
 });
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target.dataset.f; if (f && canWrite()) F[f](ui.sheet); });
 document.addEventListener('input', e => {
   const t = e.target, s = ui.sheet;
   if (t.id === 'food') ui.food = t.value;
+  if (t.id === 'memo') { ui.memo = t.value; growNote(); }
   if (t.dataset.s && s) { s[t.dataset.s] = t.value; if (t.id === 'en' && !s.fig) $('figp').innerHTML = drawFig(guessFig(t.value)); if (s.k === 'product') $('psum').innerHTML = sumOf(s); if (s.k === 'workout' && s.edit) $('hsum').textContent = hoursText(S.workouts[s.id], s); }
 });
 document.addEventListener('change', e => { if (e.target.id === 'stat') { ui.stat = e.target.value; render(); } });
@@ -860,6 +874,9 @@ function boot() {
   }));
 }
 try { const t = sessionStorage.getItem('gym:tab'); sessionStorage.removeItem('gym:tab'); if (TABS.some(x => x[0] === t)) ui.tab = t; } catch {}
+// Leaving the app in the middle of a note keeps it.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepNote(); });
+addEventListener('pagehide', keepNote);
 render(); boot(); initCompass();
 // A phone keeps an installed app open in the background for days, so a new version is looked for each time it comes back.
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

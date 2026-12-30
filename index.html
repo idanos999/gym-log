@@ -27,7 +27,7 @@
   --bg:light-dark(#edf0ec,#0a0e0c);--card:light-dark(#ffffff,#151b18);--soft:light-dark(#e6ebe6,#232c27);
   --ink:light-dark(#101713,#eef4f0);--dim:light-dark(#55625b,#9ba9a1);--line:light-dark(#dde4de,#29332e);--eq:light-dark(#8f9d95,#6f7d75);
   --green:light-dark(#08743b,#3ddc84);--plate:#3ddc84;--hot:#7af0ad;--on:#052012;
-  --red:light-dark(#b92b23,#ff8a80);--stage:light-dark(#0d3323,#0f2e20);--fast:.14s ease-out;--out:cubic-bezier(.2,.8,.2,1)}
+  --red:light-dark(#b92b23,#ff8a80);--say:light-dark(#d5f5e1,#1d4632);--stage:light-dark(#0d3323,#0f2e20);--fast:.14s ease-out;--out:cubic-bezier(.2,.8,.2,1)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 .stage,.home{--bg:var(--stage);--card:#1c4a34;--soft:#1c4a34;--ink:#f0f8f3;--dim:#a9c9b8;--line:#28553f;--eq:#7fa893;--green:#3ddc84;--red:#ffa39b}
 *{box-sizing:border-box;min-width:0}
@@ -146,14 +146,24 @@ main .btn.edit{width:auto;padding-inline:28px}
 .live p{grid-column:1/-1;display:flex;justify-content:space-between;gap:12px}
 .prog{grid-column:1/-1;display:flex;gap:4px;margin-top:10px}
 .prog i{flex:1;height:10px;border-radius:5px;background:var(--line)}.prog .y{background:var(--green)}
-.exs{display:grid;gap:8px}
+.exs{display:grid;gap:8px}.exs li{scroll-margin:20px}
 .exs li{display:grid;grid-template-columns:60px minmax(0,1fr) 48px;gap:14px;align-items:center;padding:14px 16px;border-radius:24px;background:var(--card)}
 .exs .done{background:color-mix(in srgb,var(--plate) 16%,var(--card))}
 .exs .done .wt b{background:var(--card)}
 .exs .done .wt{color:color-mix(in srgb,var(--dim) 80%,var(--ink))}
 .sorts li{grid-template-columns:20px 56px minmax(0,1fr) 48px;gap:12px}
+.tools{width:20px;align-self:start}
+.memo{position:relative;display:grid;place-items:center;width:46px;height:44px;margin-inline:-16px -10px;color:var(--dim)}.memo .ic{width:20px;height:20px;stroke-width:1.7}
+.memo .num{position:absolute;top:5px;inset-inline-end:3px;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--plate);color:var(--on);font-size:13px;letter-spacing:0}
+.bubble{position:relative;grid-column:1/-1;display:flex;align-items:flex-end;gap:4px;margin:0 -6px -4px;padding:4px;border-radius:22px;background:var(--say)}
+.bubble::before{content:"";position:absolute;bottom:calc(100% - 1px);inset-inline-start:8px;border:9px solid transparent;border-top:0;border-bottom:10px solid var(--say)}
+.bubble textarea{flex:1;min-width:0;min-height:44px;max-height:220px;padding:10px 14px;border:0;border-radius:18px;background:none;color:inherit;font:inherit;font-size:17px;line-height:24px;resize:none;outline:0}
+.bubble textarea::placeholder{color:var(--dim);opacity:1}
+.bubble button{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--plate);color:var(--on)}
+.exs .wt .soon,.exs .wt .late{width:fit-content;padding:1px 10px;border-radius:12px;font-weight:600;background:#ffd23f;color:#2b2100}.exs .wt .late{background:#c62f27;color:#fff}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* Small lines, but a full 44px to hold: the padding reaches over the card's edge and up and down. */
-.grip{display:grid;place-items:center;width:46px;height:60px;margin-inline:-16px -10px;color:var(--eq);touch-action:none;cursor:grab;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.grip .ic{width:18px;height:18px}
+.grip{display:grid;place-items:center;width:46px;height:44px;margin-inline:-16px -10px;color:var(--eq);touch-action:none;cursor:grab;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.grip .ic{width:18px;height:18px}
 .sorting li{transition:transform .16s ease-out}
 .sorting .lift{position:relative;z-index:2;transition:none;box-shadow:0 10px 28px rgb(0 0 0/.18);cursor:grabbing}.lift .grip{color:var(--green)}
 .sorting .cut::before{opacity:0}
